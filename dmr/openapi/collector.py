@@ -5,10 +5,12 @@ from typing import TYPE_CHECKING, TypeAlias
 from django.contrib.admindocs.views import simplify_regex
 from django.urls import URLPattern, URLResolver
 
+from dmr.internal.routing import ROUTER_OWNER_KEY
 from dmr.openapi.objects import PathItem
 
 if TYPE_CHECKING:
     from dmr.controller import Controller
+    from dmr.routing import Router
     from dmr.serializer import BaseSerializer
 
 _AnyPattern: TypeAlias = URLPattern | URLResolver
@@ -17,11 +19,13 @@ _PathControllerSpec: TypeAlias = (
         str,
         URLPattern,
         'Controller[BaseSerializer]',
+        'Router | None',
     ]
     | tuple[
         str,
         PathItem | None,  # None used to disable external view from spec
         None,
+        'Router | None',
     ]
 )
 _ExternalSpec: TypeAlias = tuple[URLPattern, PathItem | None]
@@ -30,6 +34,7 @@ _ExternalSpec: TypeAlias = tuple[URLPattern, PathItem | None]
 def controller_mapping_collector(
     urls: Iterable[_AnyPattern],
     base_path: str,
+    owner_router: 'Router | None' = None,
 ) -> Iterable[_PathControllerSpec]:
     """
     Collect all API controllers from a router for OpenAPI generation.
@@ -42,29 +47,46 @@ def controller_mapping_collector(
     The function traverses the entire URL configuration tree, handling both
     direct URL patterns and nested URL resolvers, to build a comprehensive
     list of all available API controllers.
+
+    Resolvers created by :meth:`Router.to_urlpatterns` carry their own router
+    instance, its metadata (like ``tags`` and ``deprecated``) must be applied
+    to all urls nested inside it.
     """
     for url in urls:
         if isinstance(url, URLPattern):
-            yield _process_pattern(url, base_path)
+            yield _process_pattern(url, base_path, owner_router)
         else:
             current_path = _join_paths(base_path, str(url.pattern))
             yield from controller_mapping_collector(
                 url.url_patterns,
                 current_path,
+                # Included routers define the metadata of their own urls:
+                getattr(url, ROUTER_OWNER_KEY, owner_router),
             )
 
 
-def _process_pattern(
+def _process_pattern(  # noqa: WPS234
     url_pattern: URLPattern,
     base_path: str,
+    owner_router: 'Router | None',
 ) -> _PathControllerSpec:
     path = _join_paths(base_path, str(url_pattern.pattern))
     normalized = _normalize_path(path)
     try:
         # Try the external url first, it is easier to detect:
-        return normalized, url_pattern.callback.__dmr_external_openapi__, None  # type: ignore[attr-defined]
+        return (
+            normalized,
+            url_pattern.callback.__dmr_external_openapi__,  # type: ignore[attr-defined]
+            None,
+            owner_router,
+        )
     except AttributeError:
-        return normalized, url_pattern, url_pattern.callback.view_class  # type: ignore[attr-defined]
+        return (
+            normalized,
+            url_pattern,
+            url_pattern.callback.view_class,  # type: ignore[attr-defined]
+            owner_router,
+        )
 
 
 def _join_paths(base_path: str, pattern_path: str) -> str:

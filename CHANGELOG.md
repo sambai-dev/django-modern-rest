@@ -47,6 +47,9 @@ of requirements for an API to count as public.
   `CookieTokenSyncAuth`, and `CookieTokenAsyncAuth` to check CSRF only
   when this auth class is actually used and not skipped, #1289
 - Allow using lazy translations in many places, like `ResponseSpec.description`
+- `Router.include()` and `Router.to_urlpatterns()` now keep `tags`
+  and `deprecated` metadata of included routers,
+  it is no longer replaced by the metadata of the outer router, #1299
 
 
 ## 0.14.0 (2026-08-14)

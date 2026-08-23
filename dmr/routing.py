@@ -12,6 +12,7 @@ from typing_extensions import override
 
 from dmr.errors import ErrorType, format_error
 from dmr.exceptions import InternalServerError, NotAcceptableError
+from dmr.internal.routing import ROUTER_OWNER_KEY
 from dmr.internal.routing import URLExternal as _URLExternal
 from dmr.openapi.collector import controller_mapping_collector
 from dmr.openapi.objects import PathItem, Paths
@@ -85,7 +86,7 @@ class Router:
         self.tags = list(tags or [])
         self.deprecated = deprecated
 
-    def get_schema(self, context: 'OpenAPIContext') -> OpenAPI:  # noqa: WPS231
+    def get_schema(self, context: 'OpenAPIContext') -> OpenAPI:  # noqa: WPS210, WPS231
         """
         Builds OpenAPI specification.
 
@@ -96,10 +97,12 @@ class Router:
         """
         paths_items: Paths = {}
 
-        for path, pattern_or_meta, controller in controller_mapping_collector(
-            self.urls,
-            base_path=self.prefix,
-        ):
+        for (
+            path,
+            pattern_or_meta,
+            controller,
+            owner_router,
+        ) in controller_mapping_collector(self.urls, base_path=self.prefix):
             if pattern_or_meta is None:
                 # You can also add external views without adding any OpenAPI,
                 # this way, it would be hidden from the docs:
@@ -112,11 +115,16 @@ class Router:
             # for mypy: it can't narrow down the `tuple` based on the
             # the second item type :/
             assert controller is not None  # noqa: S101
+            # Urls of routers included with ``include()`` must use
+            # their own metadata (like ``tags`` and ``deprecated``),
+            # not the metadata of the router they are included into.
+            # See: https://github.com/wemake-services/django-modern-rest/issues/1299
+            effective_router = owner_router or self
             path_item = controller.get_schema(
                 path,
                 pattern_or_meta,
                 context,
-                router=self,
+                router=effective_router,
             )
             if path_item is None:
                 continue  # It can be private for a reason.
@@ -160,7 +168,11 @@ class Router:
             app_name = namespace
 
         path_spec = self.urls if app_name is None else (self.urls, app_name)
-        return path(self.prefix, include(path_spec, namespace=namespace))
+        resolver = path(self.prefix, include(path_spec, namespace=namespace))
+        # This is used to propagate our metadata (like ``tags`` and
+        # ``deprecated``) to all nested urls during schema generation:
+        setattr(resolver, ROUTER_OWNER_KEY, self)
+        return resolver
 
     def _maybe_process_external(
         self,

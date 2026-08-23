@@ -168,7 +168,7 @@ def test_process_pattern_with_different_views(
 ) -> None:
     """Ensure that ``_process_pattern`` processes different types correctly."""
     pattern = path(path_str, view_class.as_view())
-    controller_mapping = _process_pattern(pattern, '/api/')
+    controller_mapping = _process_pattern(pattern, '/api/', None)
 
     assert isinstance(controller_mapping, tuple)
     assert controller_mapping[0] == f'/api/{path_str}'
@@ -184,7 +184,7 @@ def test_controller_mapping_collector_with_router() -> None:
     mappings = list(controller_mapping_collector(router.urls, router.prefix))
 
     assert len(mappings) == 2
-    assert {path for path, _, _ in mappings} == {
+    assert {path for path, _, _, _ in mappings} == {
         '/api/direct/',
         '/api/nested/inner/',
     }

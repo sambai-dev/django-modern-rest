@@ -5,6 +5,9 @@ from django.urls.resolvers import URLPattern
 
 from dmr.openapi.objects import PathItem
 
+ROUTER_OWNER_KEY = '__dmr_router_owner__'
+"""Marks ``URLResolver`` objects with the ``Router`` that has created them."""
+
 
 @final
 @dataclasses.dataclass(slots=True, frozen=True)
